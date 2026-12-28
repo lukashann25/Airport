@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Airport Tycoon</title>
+<meta name="claude:search" content="3D-Aufbauspiel im Browser: Flughafen ausbauen, Gebäude auf einem Raster platzieren, Flugzeuge beim Landen und Starten beobachten und Geld verwalten. Flughafen-Tycoon, Simulation.">
+<style>
+:root{color-scheme:light;--p:#f4f7f8;--t:#14252f;--a:#f2b705;--l:#c5d1d8}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--p:#152530;--t:#e8f0f4;--l:#34505f}}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--p);color:var(--t);font:13px system-ui,sans-serif}
+canvas{display:block;touch-action:none}
+.b{position:fixed;background:var(--p);padding:8px;display:flex;gap:6px;border:0 solid var(--a)}
+#top{top:0;left:0;right:0;justify-content:space-around;border-bottom-width:3px;padding-top:calc(8px + env(safe-area-inset-top,0px));font-variant-numeric:tabular-nums;font-weight:600}
+#left{left:8px;top:70px;flex-direction:column}
+#info{right:8px;top:70px;width:170px;flex-direction:column}
+#bot{bottom:0;left:0;right:0;justify-content:center;flex-wrap:wrap;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+button{font:inherit;color:var(--t);background:transparent;border:1px solid var(--l);border-radius:4px;padding:6px 9px;text-align:left;cursor:pointer}
+button.on{background:var(--a);color:#14252f}
+@media(max-width:600px){#info{width:110px;font-size:11px}#left button{font-size:11px;padding:4px}}
+</style></head><body>
+<canvas id="c"></canvas>
+<div class="b" id="top"></div><div class="b" id="left"></div><div class="b" id="info"></div>
+<div class="b" id="bot"></div>
+<script src="https://cdn.jsdelivr.net/npm/playcanvas@1.70.0/build/playcanvas.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),C=10;
+const TYPES={terminal:['Terminal',4,2,25000,300],runway:['Landebahn',18,2,40000,400],taxi:['Rollweg',1,1,1000,10],stand:['Parkplatz Flugzeug',3,3,8000,80],tower:['Kontrollturm',1,1,15000,200],car:['Parkplatz Autos',2,2,4000,40]};
+let S={money:1e5,pax:0,time:0,speed:1,shadows:true,b:[],p:[]},tool=null,rot=0,sel=null,msg='',paused=false,next=5;
+const cv=$('c'),app=new pc.Application(cv,{});
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.scene.ambientLight=new pc.Color(.45,.5,.58);
+const mats={};
+function mat(h,o=1){const k=h+o;if(!mats[k]){const m=new pc.StandardMaterial();m.diffuse=new pc.Color().fromString(h);if(o<1){m.opacity=o;m.blendType=pc.BLEND_NORMAL}m.update();mats[k]=m}return mats[k]}
+function part(par,type,col,x,y,z,sx,sy,sz,rx=0,ry=0,rz=0){const e=new pc.Entity();e.addComponent('render',{type,material:mat(col),castShadows:sy>.3});e.setLocalPosition(x,y,z);e.setLocalScale(sx,sy,sz);e.setLocalEulerAngles(rx,ry,rz);par.addChild(e);return e}
+const group=()=>{const e=new pc.Entity();app.root.addChild(e);return e};
+/* Welt */
+const world=group();
+const ground=part(world,'plane','#ffffff',0,0,0,900,1,900);
+{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');for(let i=0;i<9000;i++){g.fillStyle=`hsl(${85+Math.random()*25},35%,${27+Math.random()*12}%)`;g.fillRect(Math.random()*256,Math.random()*256,3,3)}
+const t=new pc.Texture(app.graphicsDevice);t.setSource(c);t.addressU=t.addressV=pc.ADDRESS_REPEAT;const m=new pc.StandardMaterial();m.diffuseMap=t;m.diffuseMapTiling=new pc.Vec2(30,30);m.update();ground.render.meshInstances[0].material=m}
+part(world,'box','#3c4248',0,.05,130,500,.1,10);part(world,'box','#3c4248',0,.06,90,9,.1,80);
+for(let i=-25;i<25;i++)part(world,'box','#e8e8e8',i*10,.12,130,4,.02,.3);
+for(let i=0;i<160;i++){const a=i*2.4,r=230+(i*37)%150,x=Math.cos(a)*r,z=Math.sin(a)*r;if(Math.abs(z)<30)continue;part(world,'cylinder','#5b4330',x,1.5,z,1,3,1);part(world,'cone','#2f5a32',x,6,z,6,7,6)}
+const sun=group();sun.addComponent('light',{type:'directional',color:new pc.Color(1,.95,.85),intensity:1.1,castShadows:true,shadowDistance:450,shadowResolution:2048,shadowBias:.3,normalOffsetBias:.3});sun.setEulerAngles(48,35,0);
+const cam=group();cam.addComponent('camera',{clearColor:new pc.Color(.55,.73,.9),farClip:1500,fov:50});
+/* Gebäude */
+const size=(t,r)=>r%2?[TYPES[t][2],TYPES[t][1]]:[TYPES[t][1],TYPES[t][2]];
+const center=b=>{const[w,h]=size(b.t,b.r);return[(b.x+w/2)*C,(b.y+h/2)*C]};
+function model(b){const g=group(),[,w,h]=TYPES[b.t],W=w*C,H=h*C,[x,z]=center(b);g.setPosition(x,0,z);g.setEulerAngles(0,-90*b.r,0);
+const box=(c,...a)=>part(g,'box',c,...a);
+if(b.t=='terminal'){box('#d9dee2',0,4,0,W-2,8,H-5);box('#35607d',0,4,0,W-1.8,4,H-4.8);box('#f2f4f5',0,8.6,0,W,1.2,H-2);for(let i=-3;i<4;i++)box('#8b969e',i*5,4,H/2-2,.6,8,.6)}
+if(b.t=='runway'){box('#2d3035',0,.15,0,W,.2,H-3);for(let i=-8;i<9;i++)box('#f4f4f4',i*9,.28,0,5,.05,.5);for(const s of[-1,1]){box('#f4f4f4',0,.28,s*7.6,W-4,.05,.35);for(let i=-2;i<3;i++)box('#f4f4f4',s*(W/2-7),.28,i*2.6,8,.05,1.2)}}
+if(b.t=='taxi'){box('#4a4e54',0,.12,0,C,.16,C);box('#f2b705',0,.22,0,1,.04,1)}
+if(b.t=='stand'){box('#8d9196',0,.1,0,W,.15,H);box('#f2b705',0,.2,0,.5,.04,H-6);box('#f2b705',0,.2,-6,8,.04,.5)}
+if(b.t=='tower'){part(g,'cylinder','#d5d9dc',0,11,0,4,22,4);part(g,'cylinder','#2b566f',0,24,0,8,4,8);part(g,'cylinder','#eeeeee',0,26.5,0,9,1,9);part(g,'cylinder','#c0392b',0,29,0,.3,4,.3)}
+if(b.t=='car'){box('#55595e',0,.1,0,W-1,.15,H-1);for(let i=0;i<12;i++){const cx=-7+(i%6)*2.8,cz=i<6?-4:4;box(['#b03a2e','#2471a3','#e5e7e9'][i%3],cx,.9,cz,1.8,1,3.8);box('#1c2833',cx,1.7,cz,1.6,.7,2)}}
+return g}
+const ents=new Map();
+function addB(t,x,y,r){const b={t,x,y,r};S.b.push(b);ents.set(b,model(b));return b}
+const cells=b=>{const[w,h]=size(b.t,b.r),a=[];for(let i=0;i<w;i++)for(let j=0;j<h;j++)a.push([b.x+i,b.y+j]);return a};
+const at=(x,y)=>S.b.find(b=>{const[w,h]=size(b.t,b.r);return x>=b.x&&y>=b.y&&x<b.x+w&&y<b.y+h});
+const valid=(t,x,y,r)=>{const[w,h]=size(t,r);return x>=-20&&y>=-14&&x+w<=20&&y+h<=12&&cells({t,x,y,r}).every(c=>!at(...c))};
+/* Route Parkplatz -> Landebahn über Rollwege */
+function route(stand){const near=([x,y])=>[[x+1,y],[x-1,y],[x,y+1],[x,y-1]],q=[],seen=new Set();
+for(const c of cells(stand))for(const n of near(c))if(at(...n)?.t=='taxi'){q.push([n]);seen.add(n+'')}
+while(q.length){const path=q.shift(),last=path.at(-1);for(const n of near(last)){const b=at(...n);if(b?.t=='runway'&&b.r%2==0)return{rw:b,path};if(b?.t=='taxi'&&!seen.has(n+'')){seen.add(n+'');q.push([...path,n])}}}}
+/* Flugzeuge */
+const planeEnts=new Map();
+function planeModel(k){const g=group(),m=group();g.addChild(m);const s=k?1.3:.9,col=k?'#1f4e8c':'#c0392b';
+part(m,'capsule','#f7f9fa',0,3,0,2.6,7,2.6,90);part(m,'box','#cfd6db',0,2.8,.5,19,.35,2.8);part(m,'box','#cfd6db',0,3.4,-6,7,.25,1.6);part(m,'box',col,0,5.4,-6,.35,4,2.2,-20);part(m,'box','#1c2833',0,3.6,5.6,2,.6,.8);
+for(const x of[-4,4]){part(m,'cylinder','#8c979f',x,1.9,1.2,1.5,3,1.5,90);part(m,'cylinder','#222222',x/3,.8,-.5,1.2,.7,1.2,0,0,90)}part(m,'cylinder','#222222',0,.8,4.5,1,.5,1,0,0,90);m.setLocalScale(s,s,s);return g}
+const busy=rw=>S.p.some(p=>p.hold&&p.rw==rw.x+','+rw.y);
+function spawn(){const free=S.b.filter(b=>b.t=='stand'&&!S.p.some(p=>p.stand==b.x+','+b.y));
+for(const st of free){const r=route(st);if(!r||busy(r.rw))continue;const[rx,rz]=center(r.rw),ex=(r.path.at(-1)[0]+.5)*C,k=Math.random()<.5?0:1,[sx,sz]=center(st);
+const way=[...r.path].reverse().map(c=>[(c[0]+.5)*C,0,(c[1]+.5)*C,14]);
+S.p.push({k,stand:st.x+','+st.y,rw:r.rw.x+','+r.rw.y,hold:true,phase:'in',pos:[rx-450,80,rz],v:60,yaw:90,t:0,i:0,
+pts:[[rx-80,0,rz,45],[ex,0,rz,14],...way,[sx,0,sz,8]],
+out:[...way.slice().reverse(),[ex,0,rz,10],[rx-82,0,rz,12],[rx+40,0,rz,65],[rx+450,90,rz,75]]});return}}
+function fly(p,dt){if(p.phase=='park'){p.t-=dt;if(p.t<0){const rw=S.b.find(b=>b.x+','+b.y==p.rw&&b.t=='runway');if(rw&&!busy(rw)){p.hold=true;p.phase='out';p.pts=p.out;p.i=0}}return}
+const[x,y,z,v]=p.pts[p.i],d=[x-p.pos[0],y-p.pos[1],z-p.pos[2]],l=Math.hypot(...d);p.v+=Math.max(-18*dt,Math.min(14*dt,v-p.v));const s=Math.max(4,p.v)*dt;
+if(l>.1)p.yaw=Math.atan2(d[0],d[2])*180/Math.PI;
+if(l>s){p.pos=p.pos.map((a,n)=>a+d[n]/l*s);return}
+p.pos=[x,y,z];p.i++;
+if(p.phase=='in'&&p.i==2){p.hold=false;money(p.k?2500:1500)}
+if(p.i>=p.pts.length){if(p.phase=='in'){p.phase='park';p.t=15;const n=p.k?150:60;if(S.b.some(b=>b.t=='terminal')){S.pax+=n;money(n*(S.b.some(b=>b.t=='car')?14:10))}}else{money(p.k?1500:900);p.gone=true}}}
+const money=n=>S.money+=n;
+/* Kamera und Eingabe */
+const view={x:0,z:0,yaw:0,pitch:45,d:260},cur={...view},keys={};
+const ghost=group();let gk='',hover=null,drag=null;
+function pick(e){const a=cam.camera.screenToWorld(e.clientX,e.clientY,1),b=cam.camera.screenToWorld(e.clientX,e.clientY,1000),f=a.y/(a.y-b.y);return[Math.floor((a.x+(b.x-a.x)*f)/C),Math.floor((a.z+(b.z-a.z)*f)/C)]}
+const origin=c=>{const[w,h]=size(tool,rot);return[c[0]-(w>>1),c[1]-(h>>1)]};
+cv.oncontextmenu=e=>e.preventDefault();
+const touches=new Map();let pinch=null,multi=false;
+function two(){const[a,b]=[...touches.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);touches.set(e.pointerId,{x:e.clientX,y:e.clientY});hover=pick(e);
+if(touches.size>1){multi=true;drag=null;pinch=two()}else{multi=false;drag={x:e.clientX,y:e.clientY,m:0,btn:e.button}}};
+cv.onpointercancel=e=>{touches.delete(e.pointerId);drag=null;pinch=null};
+cv.onpointermove=e=>{if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+if(multi){if(touches.size<2||!pinch)return;const n=two(),a=view.yaw*Math.PI/180,k=view.d*.0015,dx=(n.x-pinch.x)*k,dy=(n.y-pinch.y)*k;
+view.d=Math.max(60,Math.min(550,view.d*pinch.d/Math.max(1,n.d)));
+view.x=Math.max(-200,Math.min(200,view.x-Math.cos(a)*dx-Math.sin(a)*dy));view.z=Math.max(-160,Math.min(160,view.z+Math.sin(a)*dx-Math.cos(a)*dy));pinch=n;return}
+hover=pick(e);if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.m+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;if(drag.m>8){view.yaw-=dx*.3;view.pitch=Math.max(20,Math.min(88,view.pitch+dy*.3))}};
+cv.onpointerup=e=>{touches.delete(e.pointerId);pinch=null;const d=drag;drag=null;if(!d||d.m>8||d.btn)return;const c=pick(e);
+if(tool=='del'){const b=at(...c);if(b){const k=b.x+','+b.y;if(S.p.some(p=>p.stand==k&&b.t=='stand'||p.rw==k&&b.t=='runway'))msg='Gerade von einem Flugzeug belegt.';else{ents.get(b).destroy();ents.delete(b);S.b.splice(S.b.indexOf(b),1);money(TYPES[b.t][3]/4)}}}
+else if(tool){const[x,y]=origin(c),cost=TYPES[tool][3];if(S.money<cost)msg='Nicht genug Geld.';else if(!valid(tool,x,y,rot))msg='Hier kann nicht gebaut werden.';else{addB(tool,x,y,rot);money(-cost);msg=''}}
+else sel=at(...c);ui()};
+cv.onwheel=e=>view.d=Math.max(60,Math.min(550,view.d*(1+Math.sign(e.deltaY)*.1)));
+onkeydown=e=>{const k=e.key.toLowerCase();keys[k]=1;if(k=='r')turn();if(k=='escape'){tool=null;ui()}};onkeyup=e=>keys[e.key.toLowerCase()]=0;
+const turn=()=>{rot=(rot+1)%4;ui()};
+/* Speichern */
+const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('airport',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>ok(r.result);r.onerror=no});
+async function save(){try{const tx=(await db()).transaction('s','readwrite');tx.objectStore('s').put(JSON.stringify(S),1);tx.oncomplete=()=>{msg='Gespeichert.';ui()}}catch(e){msg='Speichern nicht möglich.';ui()}}
+async function load(){try{const r=(await db()).transaction('s').objectStore('s').get(1);r.onsuccess=()=>{if(!r.result){msg='Kein Spielstand vorhanden.';return ui()}ents.forEach(e=>e.destroy());ents.clear();planeEnts.forEach(e=>e.destroy());planeEnts.clear();S=JSON.parse(r.result);S.b.forEach(b=>ents.set(b,model(b)));sel=null;msg='Spielstand geladen.';ui()}}catch(e){msg='Laden nicht möglich.';ui()}}
+/* Oberfläche */
+function btn(par,text,fn,on){const b=document.createElement('button');b.textContent=text;b.onclick=fn;if(on)b.className='on';$(par).append(b)}
+function ui(){$('left').textContent='';$('bot').textContent='';
+const pickTool=t=>()=>{tool=t;msg='';ui()};btn('left','Auswählen',pickTool(null),!tool);
+for(const k in TYPES)btn('left',TYPES[k][0],pickTool(k),tool==k);btn('left','Entfernen',pickTool('del'),tool=='del');btn('left','Drehen (R)',turn);
+btn('bot',paused?'Weiter':'Pause',()=>{paused=!paused;ui()},paused);for(const n of[1,2,4])btn('bot',n+'×',()=>{S.speed=n;ui()},S.speed==n);
+btn('bot','Schatten',()=>{S.shadows=!S.shadows;ui()},S.shadows);btn('bot','Speichern',save);btn('bot','Laden',load);sun.light.castShadows=S.shadows;stats()}
+function stats(){$('top').innerHTML=`<span>${Math.round(S.money).toLocaleString('de')} €</span><span>${S.pax} Passagiere</span><span>${S.p.length} Flugzeuge</span><span>Tag ${1+(S.time/60|0)}</span>`;
+const t=TYPES[tool]?tool:sel&&S.b.includes(sel)?sel.t:null;let h='';if(t){const[n,,,c,u]=TYPES[t];h=`<b>${n}</b><span>Kosten: ${c.toLocaleString('de')} €</span><span>Unterhalt: ${u} € pro Tag</span>`;if(!tool&&t=='stand')h+=`<span>${route(sel)?'In Betrieb':'Kein Rollweg zur Landebahn'}</span>`}
+$('info').innerHTML=h+`<span>${msg||'Ziehen: drehen. Zwei Finger oder Mausrad: Zoom. Zwei Finger schieben oder WASD: bewegen.'}</span>`}
+/* Start */
+addB('runway',-9,3,0);addB('stand',-2,-3,0);addB('terminal',-2,-6,0);for(let y=0;y<3;y++)addB('taxi',-1,y,0);
+ui();let tick=0,day=0;
+app.on('update',dt=>{dt=Math.min(dt,.05);
+const a=view.yaw*Math.PI/180,f=(keys.w|0)-(keys.s|0),r=(keys.d|0)-(keys.a|0),m=view.d*.8*dt;
+view.x=Math.max(-200,Math.min(200,view.x+(-Math.sin(a)*f+Math.cos(a)*r)*m));view.z=Math.max(-160,Math.min(160,view.z+(-Math.cos(a)*f-Math.sin(a)*r)*m));
+for(const k in cur)cur[k]+=(view[k]-cur[k])*Math.min(1,dt*9);
+const p=cur.pitch*Math.PI/180,q=cur.yaw*Math.PI/180;cam.setPosition(cur.x+Math.sin(q)*Math.cos(p)*cur.d,Math.sin(p)*cur.d,cur.z+Math.cos(q)*Math.cos(p)*cur.d);cam.lookAt(cur.x,0,cur.z);
+const k=tool&&tool!='del'&&hover?[tool,rot,...origin(hover)].join():'';
+if(k!=gk){gk=k;while(ghost.children.length)ghost.children[0].destroy();if(k){const[x,y]=origin(hover),[w,h]=size(tool,rot);const e=part(ghost,'box','#fff',(x+w/2)*C,1,(y+h/2)*C,w*C,2,h*C);e.render.meshInstances[0].material=mat(valid(tool,x,y,rot)&&S.money>=TYPES[tool][3]?'#35d06a':'#e0453a',.5)}}
+if(!paused){const s=dt*S.speed;S.time+=s;next-=s;if(next<0){next=12;spawn()}S.p.forEach(p=>fly(p,s));S.p=S.p.filter(p=>!p.gone);
+if(S.time/60-day>=1){day=S.time/60|0;money(-S.b.reduce((n,b)=>n+TYPES[b.t][4],500))}}
+for(const p of S.p){let e=planeEnts.get(p);if(!e){e=planeModel(p.k);planeEnts.set(p,e)}e.setPosition(...p.pos);e.setEulerAngles(0,p.yaw,0);e.children[0].setLocalEulerAngles(p.phase=='out'&&p.pos[1]>1?-10:0,0,0)}
+planeEnts.forEach((e,p)=>{if(!S.p.includes(p)){e.destroy();planeEnts.delete(p)}});
+if((tick+=dt)>.3){tick=0;stats()}});
+app.start();
+</script></body></html>
