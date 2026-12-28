@@ -9,9 +9,9 @@
 html,body{margin:0;height:100%;overflow:hidden;background:var(--p);color:var(--t);font:13px system-ui,sans-serif}
 canvas{display:block;touch-action:none}
 .b{position:fixed;background:var(--p);padding:8px;display:flex;gap:6px;border:0 solid var(--a)}
-#top{top:0;left:0;right:0;justify-content:space-around;border-bottom-width:3px;padding-top:calc(8px + env(safe-area-inset-top,0px));font-variant-numeric:tabular-nums;font-weight:600}
-#left{left:8px;top:70px;flex-direction:column}
-#info{right:8px;top:70px;width:170px;flex-direction:column}
+#top{flex-wrap:wrap;top:0;left:0;right:0;justify-content:space-around;border-bottom-width:3px;padding-top:calc(8px + env(safe-area-inset-top,0px));font-variant-numeric:tabular-nums;font-weight:600}
+#left{left:8px;top:100px;flex-direction:column}
+#info{right:8px;top:100px;width:170px;flex-direction:column}
 #bot{bottom:0;left:0;right:0;justify-content:center;flex-wrap:wrap;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
 button{font:inherit;color:var(--t);background:transparent;border:1px solid var(--l);border-radius:4px;padding:6px 9px;text-align:left;cursor:pointer}
 button.on{background:var(--a);color:#14252f}
@@ -23,7 +23,9 @@ button.on{background:var(--a);color:#14252f}
 <script src="https://cdn.jsdelivr.net/npm/playcanvas@1.70.0/build/playcanvas.min.js"></script>
 <script>
 const $=id=>document.getElementById(id),C=10;
-const TYPES={terminal:['Terminal',4,2,25000,300],runway:['Landebahn',18,2,40000,400],taxi:['Rollweg',1,1,1000,10],stand:['Parkplatz Flugzeug',3,3,8000,80],tower:['Kontrollturm',1,1,15000,200],car:['Parkplatz Autos',2,2,4000,40]};
+const TYPES={terminal:['Terminal',4,2,25000,300],runway:['Landebahn',18,2,40000,400],taxi:['Rollweg',1,1,1000,10],stand:['Parkplatz Flugzeug',3,3,8000,80],tower:['Kontrollturm',1,1,15000,200],car:['Parkplatz Autos',2,2,4000,40],big:['Großes Terminal',6,3,80000,900]};
+const LV=[[0,'Flugplatz',0],[500,'Regionalflughafen',20000],[2000,'Großflughafen',50000],[5000,'Internationaler Flughafen',100000]];
+const level=()=>LV.filter(l=>S.pax>=l[0]).length;
 let S={money:1e5,pax:0,time:0,speed:1,shadows:true,b:[],p:[]},tool=null,rot=0,sel=null,msg='',paused=false,next=5;
 const cv=$('c'),app=new pc.Application(cv,{});
 app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);app.setCanvasResolution(pc.RESOLUTION_AUTO);
@@ -47,7 +49,7 @@ const size=(t,r)=>r%2?[TYPES[t][2],TYPES[t][1]]:[TYPES[t][1],TYPES[t][2]];
 const center=b=>{const[w,h]=size(b.t,b.r);return[(b.x+w/2)*C,(b.y+h/2)*C]};
 function model(b){const g=group(),[,w,h]=TYPES[b.t],W=w*C,H=h*C,[x,z]=center(b);g.setPosition(x,0,z);g.setEulerAngles(0,-90*b.r,0);
 const box=(c,...a)=>part(g,'box',c,...a);
-if(b.t=='terminal'){box('#d9dee2',0,4,0,W-2,8,H-5);box('#35607d',0,4,0,W-1.8,4,H-4.8);box('#f2f4f5',0,8.6,0,W,1.2,H-2);for(let i=-3;i<4;i++)box('#8b969e',i*5,4,H/2-2,.6,8,.6)}
+if(b.t=='terminal'||b.t=='big'){box('#d9dee2',0,4,0,W-2,8,H-5);box('#35607d',0,4,0,W-1.8,4,H-4.8);box('#f2f4f5',0,8.6,0,W,1.2,H-2);for(let i=-3;i<4;i++)box('#8b969e',i*5,4,H/2-2,.6,8,.6)}
 if(b.t=='runway'){box('#2d3035',0,.15,0,W,.2,H-3);for(let i=-8;i<9;i++)box('#f4f4f4',i*9,.28,0,5,.05,.5);for(const s of[-1,1]){box('#f4f4f4',0,.28,s*7.6,W-4,.05,.35);for(let i=-2;i<3;i++)box('#f4f4f4',s*(W/2-7),.28,i*2.6,8,.05,1.2)}}
 if(b.t=='taxi'){box('#4a4e54',0,.12,0,C,.16,C);box('#f2b705',0,.22,0,1,.04,1)}
 if(b.t=='stand'){box('#8d9196',0,.1,0,W,.15,H);box('#f2b705',0,.2,0,.5,.04,H-6);box('#f2b705',0,.2,-6,8,.04,.5)}
@@ -65,12 +67,12 @@ for(const c of cells(stand))for(const n of near(c))if(at(...n)?.t=='taxi'){q.pus
 while(q.length){const path=q.shift(),last=path.at(-1);for(const n of near(last)){const b=at(...n);if(b?.t=='runway'&&b.r%2==0)return{rw:b,path};if(b?.t=='taxi'&&!seen.has(n+'')){seen.add(n+'');q.push([...path,n])}}}}
 /* Flugzeuge */
 const planeEnts=new Map();
-function planeModel(k){const g=group(),m=group();g.addChild(m);const s=k?1.3:.9,col=k?'#1f4e8c':'#c0392b';
+function planeModel(k){const g=group(),m=group();g.addChild(m);const s=[.9,1.3,1.7][k],col=['#c0392b','#1f4e8c','#f2b705'][k];
 part(m,'capsule','#f7f9fa',0,3,0,2.6,7,2.6,90);part(m,'box','#cfd6db',0,2.8,.5,19,.35,2.8);part(m,'box','#cfd6db',0,3.4,-6,7,.25,1.6);part(m,'box',col,0,5.4,-6,.35,4,2.2,-20);part(m,'box','#1c2833',0,3.6,5.6,2,.6,.8);
 for(const x of[-4,4]){part(m,'cylinder','#8c979f',x,1.9,1.2,1.5,3,1.5,90);part(m,'cylinder','#222222',x/3,.8,-.5,1.2,.7,1.2,0,0,90)}part(m,'cylinder','#222222',0,.8,4.5,1,.5,1,0,0,90);m.setLocalScale(s,s,s);return g}
 const busy=rw=>S.p.some(p=>p.hold&&p.rw==rw.x+','+rw.y);
 function spawn(){const free=S.b.filter(b=>b.t=='stand'&&!S.p.some(p=>p.stand==b.x+','+b.y));
-for(const st of free){const r=route(st);if(!r||busy(r.rw))continue;const[rx,rz]=center(r.rw),ex=(r.path.at(-1)[0]+.5)*C,k=Math.random()<.5?0:1,[sx,sz]=center(st);
+for(const st of free){const r=route(st);if(!r||busy(r.rw))continue;const[rx,rz]=center(r.rw),ex=(r.path.at(-1)[0]+.5)*C,k=Math.random()*(level()>=4?3:level()>=2?2:1)|0,[sx,sz]=center(st);
 const way=[...r.path].reverse().map(c=>[(c[0]+.5)*C,0,(c[1]+.5)*C,14]);
 S.p.push({k,stand:st.x+','+st.y,rw:r.rw.x+','+r.rw.y,hold:true,phase:'in',pos:[rx-450,80,rz],v:60,yaw:90,t:0,i:0,
 pts:[[rx-80,0,rz,45],[ex,0,rz,14],...way,[sx,0,sz,8]],
@@ -80,8 +82,9 @@ const[x,y,z,v]=p.pts[p.i],d=[x-p.pos[0],y-p.pos[1],z-p.pos[2]],l=Math.hypot(...d
 if(l>.1)p.yaw=Math.atan2(d[0],d[2])*180/Math.PI;
 if(l>s){p.pos=p.pos.map((a,n)=>a+d[n]/l*s);return}
 p.pos=[x,y,z];p.i++;
-if(p.phase=='in'&&p.i==2){p.hold=false;money(p.k?2500:1500)}
-if(p.i>=p.pts.length){if(p.phase=='in'){p.phase='park';p.t=15;const n=p.k?150:60;if(S.b.some(b=>b.t=='terminal')){S.pax+=n;money(n*(S.b.some(b=>b.t=='car')?14:10))}}else{money(p.k?1500:900);p.gone=true}}}
+if(p.phase=='in'&&p.i==2){p.hold=false;money([1500,2500,4500][p.k])}
+if(p.i>=p.pts.length){if(p.phase=='in'){p.phase='park';p.t=15;const big=S.b.some(b=>b.t=='big'),n=Math.round([60,150,300][p.k]*(big?1.5:1));if(big||S.b.some(b=>b.t=='terminal')){const old=level();S.pax+=n;
+if(level()>old){const l=LV[level()-1];money(l[2]);msg=`Neue Stufe: ${l[1]}! Bonus ${l[2].toLocaleString('de')} €`;setTimeout(ui)}money(n*(S.b.some(b=>b.t=='car')?14:10))}}else{money([900,1500,2700][p.k]);p.gone=true}}}
 const money=n=>S.money+=n;
 /* Kamera und Eingabe */
 const view={x:0,z:0,yaw:0,pitch:45,d:260},cur={...view},keys={};
@@ -114,10 +117,10 @@ async function load(){try{const r=(await db()).transaction('s').objectStore('s')
 function btn(par,text,fn,on){const b=document.createElement('button');b.textContent=text;b.onclick=fn;if(on)b.className='on';$(par).append(b)}
 function ui(){$('left').textContent='';$('bot').textContent='';
 const pickTool=t=>()=>{tool=t;msg='';ui()};btn('left','Auswählen',pickTool(null),!tool);
-for(const k in TYPES)btn('left',TYPES[k][0],pickTool(k),tool==k);btn('left','Entfernen',pickTool('del'),tool=='del');btn('left','Drehen (R)',turn);
+for(const k in TYPES)if(k=='big'&&level()<3)btn('left','Gesperrt: Großes Terminal',()=>{msg='Ab 2000 Passagieren verfügbar.';ui()});else btn('left',TYPES[k][0],pickTool(k),tool==k);btn('left','Entfernen',pickTool('del'),tool=='del');btn('left','Drehen (R)',turn);
 btn('bot',paused?'Weiter':'Pause',()=>{paused=!paused;ui()},paused);for(const n of[1,2,4])btn('bot',n+'×',()=>{S.speed=n;ui()},S.speed==n);
 btn('bot','Schatten',()=>{S.shadows=!S.shadows;ui()},S.shadows);btn('bot','Speichern',save);btn('bot','Laden',load);sun.light.castShadows=S.shadows;stats()}
-function stats(){$('top').innerHTML=`<span>${Math.round(S.money).toLocaleString('de')} €</span><span>${S.pax} Passagiere</span><span>${S.p.length} Flugzeuge</span><span>Tag ${1+(S.time/60|0)}</span>`;
+function stats(){$('top').innerHTML=`<span>${Math.round(S.money).toLocaleString('de')} €</span><span>${S.pax} Passagiere</span><span>${S.p.length} Flugzeuge</span><span>Tag ${1+(S.time/60|0)}</span><span style="flex-basis:100%;text-align:center">${LV[level()-1][1]}${LV[level()]?`: Ziel ${LV[level()][0]} Passagiere`:': alle Ziele erreicht'}</span>`;
 const t=TYPES[tool]?tool:sel&&S.b.includes(sel)?sel.t:null;let h='';if(t){const[n,,,c,u]=TYPES[t];h=`<b>${n}</b><span>Kosten: ${c.toLocaleString('de')} €</span><span>Unterhalt: ${u} € pro Tag</span>`;if(!tool&&t=='stand')h+=`<span>${route(sel)?'In Betrieb':'Kein Rollweg zur Landebahn'}</span>`}
 $('info').innerHTML=h+`<span>${msg||'Ziehen: drehen. Zwei Finger oder Mausrad: Zoom. Zwei Finger schieben oder WASD: bewegen.'}</span>`}
 /* Start */
