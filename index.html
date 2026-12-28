@@ -16,10 +16,14 @@ canvas{display:block;touch-action:none}
 button{font:inherit;color:var(--t);background:transparent;border:1px solid var(--l);border-radius:4px;padding:6px 9px;text-align:left;cursor:pointer}
 button.on{background:var(--a);color:#14252f}
 @media(max-width:600px){#info{width:110px;font-size:11px}#left button{font-size:11px;padding:4px}}
+button{min-height:34px;touch-action:manipulation;user-select:none}
+#left{max-height:calc(100% - 210px);overflow-y:auto}
+#nav{right:8px;bottom:110px;flex-direction:column}#nav button{font-size:18px;width:42px;text-align:center}
+@media(max-width:600px),(max-height:500px){#info{width:120px;font-size:11px;max-height:30%;overflow:auto}#bot{gap:3px;padding-left:3px;padding-right:3px}#bot button{padding:4px 6px;font-size:11px}#nav{bottom:130px}}
 </style></head><body>
 <canvas id="c"></canvas>
 <div class="b" id="top"></div><div class="b" id="left"></div><div class="b" id="info"></div>
-<div class="b" id="bot"></div>
+<div class="b" id="bot"></div><div class="b" id="nav"></div>
 <script src="https://cdn.jsdelivr.net/npm/playcanvas@1.70.0/build/playcanvas.min.js"></script>
 <script>
 const $=id=>document.getElementById(id),C=10;
@@ -93,6 +97,8 @@ addEventListener('pointerdown',()=>{try{ac=ac||new AudioContext();ac.resume()}ca
 function vehicle(col){const g=group();part(g,'box',col,0,1.2,0,4.5,1.6,2.2);part(g,'box','#1c2833',1.2,2.4,0,1.6,.9,2);return g}
 const cars=['#b03a2e','#2471a3','#e5e7e9','#f2b705','#1e8449'].map((c,i)=>({e:vehicle(c),o:i*97,dir:i%2?1:-1}));
 const trucks=new Map();
+const people=Array.from({length:30},(_,i)=>{const g=group(),c=['#c0392b','#2471a3','#f2b705','#6c3483','#eeeeee'][i%5];part(g,'capsule',c,0,1.1,0,.8,1,.8);part(g,'sphere','#e0ac82',0,2.4,0,.7,.7,.7);return g});
+const birds=Array.from({length:8},()=>{const g=group();for(const s of[-1,1])part(g,'box','#f5f5f5',s*.8,0,0,1.6,.1,.5,0,0,s*20);return g});
 /* Kamera und Eingabe */
 const view={x:0,z:0,yaw:0,pitch:45,d:260},cur={...view},keys={};
 const ghost=group();let gk='',hover=null,drag=null;
@@ -108,14 +114,17 @@ cv.onpointermove=e=>{if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.cl
 if(multi){if(touches.size<2||!pinch)return;const n=two(),a=view.yaw*Math.PI/180,k=view.d*.0015,dx=(n.x-pinch.x)*k,dy=(n.y-pinch.y)*k;
 view.d=Math.max(60,Math.min(550,view.d*pinch.d/Math.max(1,n.d)));
 view.x=Math.max(-200,Math.min(200,view.x-Math.cos(a)*dx-Math.sin(a)*dy));view.z=Math.max(-160,Math.min(160,view.z+Math.sin(a)*dx-Math.cos(a)*dy));pinch=n;return}
-hover=pick(e);if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.m+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;if(drag.m>8){view.yaw-=dx*.3;view.pitch=Math.max(20,Math.min(88,view.pitch+dy*.3))}};
+hover=pick(e);if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.m+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;if(drag.m>8&&drag.btn==2){const a=view.yaw*Math.PI/180,n=view.d*.0015;view.x=Math.max(-200,Math.min(200,view.x-(Math.cos(a)*dx+Math.sin(a)*dy)*n));view.z=Math.max(-160,Math.min(160,view.z+(Math.sin(a)*dx-Math.cos(a)*dy)*n))}else if(drag.m>8){view.yaw-=dx*.3;view.pitch=Math.max(20,Math.min(88,view.pitch+dy*.3))}};
 cv.onpointerup=e=>{touches.delete(e.pointerId);pinch=null;const d=drag;drag=null;if(!d||d.m>8||d.btn)return;const c=pick(e);
 if(tool=='del'){const b=at(...c);if(b){const k=b.x+','+b.y;if(S.p.some(p=>p.stand==k&&b.t=='stand'||p.rw==k&&b.t=='runway'))msg='Gerade von einem Flugzeug belegt.';else{ents.get(b).destroy();ents.delete(b);S.b.splice(S.b.indexOf(b),1);money(TYPES[b.t][3]/4)}}}
 else if(tool){const[x,y]=origin(c),cost=TYPES[tool][3];if(S.money<cost)msg='Nicht genug Geld.';else if(!valid(tool,x,y,rot))msg='Hier kann nicht gebaut werden.';else{addB(tool,x,y,rot);money(-cost);msg=''}}
 else sel=at(...c);ui()};
 cv.onwheel=e=>view.d=Math.max(60,Math.min(550,view.d*(1+Math.sign(e.deltaY)*.1)));
-onkeydown=e=>{const k=e.key.toLowerCase();keys[k]=1;if(k=='r')turn();if(k=='escape'){tool=null;ui()}};onkeyup=e=>keys[e.key.toLowerCase()]=0;
+onkeydown=e=>{const k=e.key.toLowerCase();keys[k]=1;if(k=='r')turn();if(k=='q')view.yaw-=45;if(k=='e')view.yaw+=45;if(k==' '){e.preventDefault();paused=!paused;ui()}const n=Object.keys(TYPES)[k-1];if(n&&(n!='big'||level()>=3)){tool=n;ui()}if(k=='escape'){tool=null;ui()}};onkeyup=e=>keys[e.key.toLowerCase()]=0;
 const turn=()=>{rot=(rot+1)%4;ui()};
+let menu=innerWidth>=700;
+const zoom=f=>view.d=Math.max(60,Math.min(550,view.d*f));
+for(const[t,l,f]of[['+','Näher',()=>zoom(.8)],['−','Weiter weg',()=>zoom(1.25)],['⟲','Kamera drehen',()=>view.yaw+=45],['⤓','Ansicht von oben oder schräg',()=>view.pitch=view.pitch>70?45:88],['⌂','Zum Start',()=>Object.assign(view,{x:0,z:0,yaw:0,pitch:45,d:260})]]){btn('nav',t,f);$('nav').lastChild.title=l;$('nav').lastChild.ariaLabel=l}
 /* Speichern */
 const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('airport',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>ok(r.result);r.onerror=no});
 async function save(){try{const tx=(await db()).transaction('s','readwrite');tx.objectStore('s').put(JSON.stringify(S),1);tx.oncomplete=()=>{msg='Gespeichert.';ui()}}catch(e){msg='Speichern nicht möglich.';ui()}}
@@ -123,13 +132,13 @@ async function load(){try{const r=(await db()).transaction('s').objectStore('s')
 /* Oberfläche */
 function btn(par,text,fn,on){const b=document.createElement('button');b.textContent=text;b.onclick=fn;if(on)b.className='on';$(par).append(b)}
 function ui(){$('left').textContent='';$('bot').textContent='';
-const pickTool=t=>()=>{tool=t;msg='';ui()};btn('left','Auswählen',pickTool(null),!tool);
+const pickTool=t=>()=>{tool=t;msg='';if(t&&innerWidth<700)menu=false;ui()};btn('left','Auswählen',pickTool(null),!tool);
 for(const k in TYPES)if(k=='big'&&level()<3)btn('left','Gesperrt: Großes Terminal',()=>{msg='Ab 2000 Passagieren verfügbar.';ui()});else btn('left',TYPES[k][0],pickTool(k),tool==k);btn('left','Entfernen',pickTool('del'),tool=='del');btn('left','Drehen (R)',turn);
 btn('bot',paused?'Weiter':'Pause',()=>{paused=!paused;ui()},paused);for(const n of[1,2,4])btn('bot',n+'×',()=>{S.speed=n;ui()},S.speed==n);
-btn('bot','Schatten',()=>{S.shadows=!S.shadows;ui()},S.shadows);btn('bot','Ton',()=>{sound=!sound;ui()},sound);btn('bot','Speichern',save);btn('bot','Laden',load);sun.light.castShadows=S.shadows;stats()}
+btn('bot',menu?'Menü zu':'Bauen',()=>{menu=!menu;ui()},menu);$('left').style.display=menu?'flex':'none';btn('bot','Schatten',()=>{S.shadows=!S.shadows;ui()},S.shadows);btn('bot','Ton',()=>{sound=!sound;ui()},sound);btn('bot','Speichern',save);btn('bot','Laden',load);sun.light.castShadows=S.shadows;stats()}
 function stats(){$('top').innerHTML=`<span>${Math.round(S.money).toLocaleString('de')} €</span><span>${S.pax} Passagiere</span><span>${S.p.length} Flugzeuge</span><span>Tag ${1+(S.time/60|0)}</span><span style="flex-basis:100%;text-align:center">${LV[level()-1][1]}${LV[level()]?`: Ziel ${LV[level()][0]} Passagiere`:': alle Ziele erreicht'}</span>`;
 const t=TYPES[tool]?tool:sel&&S.b.includes(sel)?sel.t:null;let h='';if(t){const[n,,,c,u]=TYPES[t];h=`<b>${n}</b><span>Kosten: ${c.toLocaleString('de')} €</span><span>Unterhalt: ${u} € pro Tag</span>`;if(!tool&&t=='stand')h+=`<span>${route(sel)?'In Betrieb':'Kein Rollweg zur Landebahn'}</span>`}
-$('info').innerHTML=h+`<span>${msg||'Ziehen: drehen. Zwei Finger oder Mausrad: Zoom. Zwei Finger schieben oder WASD: bewegen.'}</span>`}
+$('info').innerHTML=h+`<span>${msg||'Ziehen: drehen. Zwei Finger, Rechtsklick-Ziehen oder WASD: bewegen. Tasten 1–7: bauen, Leertaste: Pause.'}</span>`}
 /* Start */
 addB('runway',-9,3,0);addB('stand',-2,-3,0);addB('terminal',-2,-6,0);for(let y=0;y<3;y++)addB('taxi',-1,y,0);
 ui();let tick=0,day=0;
@@ -148,6 +157,9 @@ for(const c of cars){const x=((S.time*25+c.o)%500)-250;c.e.setPosition(x*c.dir,0
 for(const p of S.p){if(p.phase!='park'){trucks.get(p)?.destroy();trucks.delete(p);continue}let t=trucks.get(p);if(!t){t=vehicle('#f39c12');trucks.set(p,t)}t.setPosition(p.pos[0]+9,0,p.pos[2]+Math.sin(S.time)*2)}
 trucks.forEach((t,p)=>{if(!S.p.includes(p)){t.destroy();trucks.delete(p)}});
 const light=Math.max(0,Math.min(1,.6+Math.sin(S.time/60*Math.PI*2+.5)));sun.light.intensity=.25+.85*light;app.scene.ambientLight=new pc.Color(.25+.2*light,.3+.2*light,.45+.13*light);cam.camera.clearColor=new pc.Color(.08+.47*light,.11+.62*light,.22+.68*light);
+const terms=S.b.filter(b=>b.t=='terminal'||b.t=='big');
+people.forEach((e,i)=>{const b=terms[i%terms.length];e.enabled=!!b;if(!b)return;const[x,z]=center(b),w=TYPES[b.t][1]*C/2-2,h=TYPES[b.t][2]*C/2+1+i%5,u=Math.sin(S.time*(.1+i%4*.03)+i*2)*w,q=b.r*Math.PI/2;e.setPosition(x+u*Math.cos(q)-h*Math.sin(q),0,z+u*Math.sin(q)+h*Math.cos(q))});
+birds.forEach((e,i)=>{const a=S.time*.15+i*.12;e.setPosition(Math.cos(a)*(120+i*3),35+i%3*2+Math.sin(S.time*3+i),Math.sin(a)*(90+i*3));e.setEulerAngles(0,-a*180/Math.PI,0)});
 if((tick+=dt)>.3){tick=0;stats()}});
 app.start();
 </script></body></html>
