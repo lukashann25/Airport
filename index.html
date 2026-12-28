@@ -85,7 +85,14 @@ p.pos=[x,y,z];p.i++;
 if(p.phase=='in'&&p.i==2){p.hold=false;money([1500,2500,4500][p.k])}
 if(p.i>=p.pts.length){if(p.phase=='in'){p.phase='park';p.t=15;const big=S.b.some(b=>b.t=='big'),n=Math.round([60,150,300][p.k]*(big?1.5:1));if(big||S.b.some(b=>b.t=='terminal')){const old=level();S.pax+=n;
 if(level()>old){const l=LV[level()-1];money(l[2]);msg=`Neue Stufe: ${l[1]}! Bonus ${l[2].toLocaleString('de')} €`;setTimeout(ui)}money(n*(S.b.some(b=>b.t=='car')?14:10))}}else{money([900,1500,2700][p.k]);p.gone=true}}}
-const money=n=>S.money+=n;
+let sound=true,ac;
+function money(n){S.money+=n;if(n<900)return;const d=document.createElement('div');d.textContent='+'+n.toLocaleString('de')+' €';d.style.cssText='position:fixed;left:50%;top:40%;transform:translateX(-50%);background:#f2b705;color:#14252f;padding:4px 10px;border-radius:4px;font-weight:700;pointer-events:none';document.body.append(d);setTimeout(()=>d.remove(),1200);
+if(sound&&ac){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.setValueAtTime(.08,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.3);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.3)}}
+addEventListener('pointerdown',()=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}});
+/* Verkehr und Servicefahrzeuge */
+function vehicle(col){const g=group();part(g,'box',col,0,1.2,0,4.5,1.6,2.2);part(g,'box','#1c2833',1.2,2.4,0,1.6,.9,2);return g}
+const cars=['#b03a2e','#2471a3','#e5e7e9','#f2b705','#1e8449'].map((c,i)=>({e:vehicle(c),o:i*97,dir:i%2?1:-1}));
+const trucks=new Map();
 /* Kamera und Eingabe */
 const view={x:0,z:0,yaw:0,pitch:45,d:260},cur={...view},keys={};
 const ghost=group();let gk='',hover=null,drag=null;
@@ -119,7 +126,7 @@ function ui(){$('left').textContent='';$('bot').textContent='';
 const pickTool=t=>()=>{tool=t;msg='';ui()};btn('left','Auswählen',pickTool(null),!tool);
 for(const k in TYPES)if(k=='big'&&level()<3)btn('left','Gesperrt: Großes Terminal',()=>{msg='Ab 2000 Passagieren verfügbar.';ui()});else btn('left',TYPES[k][0],pickTool(k),tool==k);btn('left','Entfernen',pickTool('del'),tool=='del');btn('left','Drehen (R)',turn);
 btn('bot',paused?'Weiter':'Pause',()=>{paused=!paused;ui()},paused);for(const n of[1,2,4])btn('bot',n+'×',()=>{S.speed=n;ui()},S.speed==n);
-btn('bot','Schatten',()=>{S.shadows=!S.shadows;ui()},S.shadows);btn('bot','Speichern',save);btn('bot','Laden',load);sun.light.castShadows=S.shadows;stats()}
+btn('bot','Schatten',()=>{S.shadows=!S.shadows;ui()},S.shadows);btn('bot','Ton',()=>{sound=!sound;ui()},sound);btn('bot','Speichern',save);btn('bot','Laden',load);sun.light.castShadows=S.shadows;stats()}
 function stats(){$('top').innerHTML=`<span>${Math.round(S.money).toLocaleString('de')} €</span><span>${S.pax} Passagiere</span><span>${S.p.length} Flugzeuge</span><span>Tag ${1+(S.time/60|0)}</span><span style="flex-basis:100%;text-align:center">${LV[level()-1][1]}${LV[level()]?`: Ziel ${LV[level()][0]} Passagiere`:': alle Ziele erreicht'}</span>`;
 const t=TYPES[tool]?tool:sel&&S.b.includes(sel)?sel.t:null;let h='';if(t){const[n,,,c,u]=TYPES[t];h=`<b>${n}</b><span>Kosten: ${c.toLocaleString('de')} €</span><span>Unterhalt: ${u} € pro Tag</span>`;if(!tool&&t=='stand')h+=`<span>${route(sel)?'In Betrieb':'Kein Rollweg zur Landebahn'}</span>`}
 $('info').innerHTML=h+`<span>${msg||'Ziehen: drehen. Zwei Finger oder Mausrad: Zoom. Zwei Finger schieben oder WASD: bewegen.'}</span>`}
@@ -137,6 +144,10 @@ if(!paused){const s=dt*S.speed;S.time+=s;next-=s;if(next<0){next=12;spawn()}S.p.
 if(S.time/60-day>=1){day=S.time/60|0;money(-S.b.reduce((n,b)=>n+TYPES[b.t][4],500))}}
 for(const p of S.p){let e=planeEnts.get(p);if(!e){e=planeModel(p.k);planeEnts.set(p,e)}e.setPosition(...p.pos);e.setEulerAngles(0,p.yaw,0);e.children[0].setLocalEulerAngles(p.phase=='out'&&p.pos[1]>1?-10:0,0,0)}
 planeEnts.forEach((e,p)=>{if(!S.p.includes(p)){e.destroy();planeEnts.delete(p)}});
+for(const c of cars){const x=((S.time*25+c.o)%500)-250;c.e.setPosition(x*c.dir,0,130+c.dir*2.5);c.e.setEulerAngles(0,c.dir>0?0:180,0)}
+for(const p of S.p){if(p.phase!='park'){trucks.get(p)?.destroy();trucks.delete(p);continue}let t=trucks.get(p);if(!t){t=vehicle('#f39c12');trucks.set(p,t)}t.setPosition(p.pos[0]+9,0,p.pos[2]+Math.sin(S.time)*2)}
+trucks.forEach((t,p)=>{if(!S.p.includes(p)){t.destroy();trucks.delete(p)}});
+const light=Math.max(0,Math.min(1,.6+Math.sin(S.time/60*Math.PI*2+.5)));sun.light.intensity=.25+.85*light;app.scene.ambientLight=new pc.Color(.25+.2*light,.3+.2*light,.45+.13*light);cam.camera.clearColor=new pc.Color(.08+.47*light,.11+.62*light,.22+.68*light);
 if((tick+=dt)>.3){tick=0;stats()}});
 app.start();
 </script></body></html>
